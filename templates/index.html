@@ -1,0 +1,347 @@
+<!DOCTYPE html>
+
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>NL-to-SQL Chat (IA + CSV)</title>
+<!-- Incluye Bootstrap para estilos -->
+<link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+<!-- Incluye Google Fonts (Inter) y Bootstrap Icons -->
+<link href="https://www.google.com/search?q=https://fonts.googleapis.com/css2%3Ffamily%3DInter:wght%40400%3B600%3B700%3B800%26display%3Dswap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
+
+<style>
+    :root {
+        --color-light-bg: #f8f9fa;
+        --color-light-text: #212529;
+        --color-dark-bg: #121212;
+        --color-dark-card: #1e1e1e;
+        --color-dark-text: #e0e0e0;
+        --color-primary-blue: #007bff;
+        --color-primary-dark: #3a506b; /* Azul oscuro corporativo */
+        --color-primary-light: #4c7c9a;
+        --color-success-code: #20c997; /* Verde neón para código */
+    }
+
+    body { 
+        font-family: 'Inter', sans-serif;
+        transition: background-color 0.3s, color 0.3s;
+    }
+
+    /* --- ESTILOS DE TEMA (LIGHT/DARK) --- */
+
+    /* Tema Claro por defecto */
+    body {
+        background-color: var(--color-light-bg);
+        color: var(--color-light-text);
+    }
+    .card, .form-control, .input-group-text, .alert {
+        background-color: white;
+        color: var(--color-light-text);
+        border-color: #dee2e6;
+    }
+    .schema-box, pre {
+        background-color: #f1f1f1;
+        color: var(--color-light-text);
+    }
+    
+    /* Tema Oscuro (añade la clase dark-mode al body) */
+    body.dark-mode {
+        background-color: var(--color-dark-bg);
+        color: var(--color-dark-text);
+    }
+    body.dark-mode .card {
+        background-color: var(--color-dark-card);
+        color: var(--color-dark-text);
+        box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
+    }
+    body.dark-mode .form-control, 
+    body.dark-mode .input-group-text,
+    body.dark-mode .alert {
+        background-color: #2c2c2c;
+        color: var(--color-dark-text);
+        border-color: #444;
+    }
+    body.dark-mode .schema-box, 
+    body.dark-mode pre {
+        background-color: #212121; /* Fondo de código muy oscuro */
+        color: var(--color-success-code); /* Texto de código neón */
+        border-color: #333;
+    }
+    body.dark-mode .text-muted {
+        color: #b0b0b0 !important;
+    }
+    body.dark-mode h1, body.dark-mode h5 {
+        color: var(--color-dark-text) !important;
+    }
+    body.dark-mode .table {
+        background-color: #2c2c2c;
+        color: var(--color-dark-text);
+        border-color: #444;
+    }
+    body.dark-mode .table thead {
+        background-color: #333;
+    }
+    /* Color para los encabezados de los pasos */
+    .card-header-primary {
+        background-color: var(--color-primary-dark);
+        color: white;
+        font-weight: 700;
+        font-size: 1.1rem;
+    }
+    .container { 
+        max-width: 1100px;
+        padding-top: 3rem;
+        padding-bottom: 3rem;
+    }
+    .card {
+        border-radius: 12px;
+        transition: background-color 0.3s, box-shadow 0.3s;
+    }
+    /* Estilo para el título de la app */
+    .app-title {
+        font-weight: 800;
+        color: var(--color-primary-dark);
+    }
+    body.dark-mode .app-title {
+        color: white;
+    }
+    /* Botón de toggle de tema */
+    #theme-toggle {
+        cursor: pointer;
+        border: 1px solid #ccc;
+        border-radius: 50%;
+        padding: 8px;
+        transition: all 0.3s;
+    }
+    body.dark-mode #theme-toggle {
+        border-color: #555;
+        color: var(--color-dark-text);
+    }
+</style>
+
+
+</head>
+<body>
+<div class="container">
+<!-- Encabezado y Selector de Tema -->
+<div class="d-flex justify-content-between align-items-center mb-5">
+<h1 class="app-title mb-0">
+NL &rarr; SQL (CSV &rarr; SQLite)
+</h1>
+<div id="theme-toggle" title="Cambiar Tema">
+<i class="bi bi-sun" id="theme-icon"></i>
+</div>
+</div>
+
+    <!-- Mensajes Flash -->
+    {% with messages = get_flashed_messages(with_categories=true) %}
+        {% if messages %}
+            <div class="row mb-4">
+                <div class="col-12">
+                    {% for category, message in messages %}
+                        <div class="alert alert-{{ 'success' if category == 'success' else 'danger' if category == 'error' else 'info' }} alert-dismissible fade show" role="alert" style="border-radius: 8px;">
+                            <strong>{{ 'Éxito' if category == 'success' else 'Error' if category == 'error' else 'Información' }}:</strong> {{ message }}
+                            <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+                        </div>
+                    {% endfor %}
+                </div>
+            </div>
+        {% endif %}
+    {% endwith %}
+
+    <div class="row">
+        <!-- Columna de Configuración y Carga -->
+        <div class="col-lg-5 mb-4">
+            
+            <!-- PASO 1: Configuración de API Key -->
+            <div class="card mb-4 shadow">
+                <div class="card-header card-header-primary">
+                    <i class="bi bi-key-fill me-2"></i> 1. Configurar Clave API
+                </div>
+                <div class="card-body">
+                    <form method="POST" action="/" class="row g-3">
+                        <div class="col-12">
+                            <label for="openai_api_key" class="form-label fw-bold">Clave API de OpenAI</label>
+                            <input type="password" 
+                                   class="form-control" 
+                                   id="openai_api_key" 
+                                   name="openai_api_key" 
+                                   placeholder="sk-proj-..." 
+                                   value="{{ session_api_key if session_api_key is not none else '' }}"
+                                   style="border-radius: 6px;">
+                            <div class="form-text">
+                                (Guardada en sesión para este navegador.)
+                            </div>
+                        </div>
+                        <div class="col-12 mt-3">
+                            <button type="submit" name="set_api_key" value="1" class="btn btn-primary w-100" style="border-radius: 6px; background-color: var(--color-primary-light); border-color: var(--color-primary-light);">
+                                <i class="bi bi-floppy-fill me-2"></i> Guardar/Actualizar
+                            </button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+
+            <!-- PASO 2: Cargar Datos (CSV) -->
+            <div class="card mb-4 shadow">
+                <div class="card-header card-header-primary" style="background-color: var(--color-primary-dark);">
+                    <i class="bi bi-upload me-2"></i> 2. Cargar Datos CSV
+                </div>
+                <div class="card-body">
+                    {% if api_key_status == 'MISSING' and env_api_key_status == 'MISSING' %}
+                        <p class="text-danger fw-bold">🚨 Clave API requerida para habilitar la carga.</p>
+                    {% endif %}
+
+                    <form method="POST" action="/" enctype="multipart/form-data">
+                        <div class="mb-3">
+                            <label for="csv_file" class="form-label fw-bold">Archivo CSV:</label>
+                            <input class="form-control" type="file" id="csv_file" name="csv_file" accept=".csv" required style="border-radius: 6px;">
+                        </div>
+                        <div class="mb-3">
+                            <label for="table_name" class="form-label fw-bold">Nombre de la tabla (opcional):</label>
+                            <input type="text" class="form-control" id="table_name" name="table_name" placeholder="data" style="border-radius: 6px;">
+                        </div>
+                        
+                        <button type="submit" class="btn btn-success w-100" style="border-radius: 6px;"
+                            {% if api_key_status == 'MISSING' and env_api_key_status == 'MISSING' %}disabled{% endif %}>
+                            <i class="bi bi-file-earmark-spreadsheet-fill me-2"></i> Cargar
+                        </button>
+                    </form>
+                </div>
+            </div>
+
+        </div>
+        
+        <!-- Columna de Esquema, Consulta y Resultado -->
+        <div class="col-lg-7">
+            
+            {% if schema_text %}
+                
+                <!-- PASO 3: Esquema de la Tabla -->
+                <div class="card mb-4 shadow">
+                    <div class="card-header card-header-primary">
+                        <i class="bi bi-journal-text me-2"></i> 3. Esquema de la Tabla '{{ table_name }}'
+                    </div>
+                    <div class="card-body">
+                        <p class="mb-3 text-muted">Este es el esquema normalizado que la IA utiliza:</p>
+                        <div class="schema-box">
+                            <pre style="max-height: 200px;"><code>{{ schema_text }}</code></pre>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- PASO 4: Generar Consulta SQL -->
+                <div class="card shadow-lg mb-4" style="border: 2px solid var(--color-primary-light);">
+                    <div class="card-header card-header-primary" style="background-color: var(--color-primary-dark);">
+                        <i class="bi bi-chat-dots-fill me-2"></i> 4. Pregunta en Lenguaje Natural
+                    </div>
+                    <div class="card-body">
+                        <form method="POST" action="/">
+                            <div class="mb-3">
+                                <label for="user_query" class="form-label fw-bold">Escribe tu pregunta para los datos:</label>
+                                <input type="text" class="form-control form-control-lg" id="user_query" name="user_query" 
+                                       placeholder="Ej: ¿Cuál es el promedio de ventas por región y año?" required style="border-radius: 6px;">
+                            </div>
+                            <button type="submit" class="btn btn-primary btn-lg w-100" style="border-radius: 6px;">
+                                <i class="bi bi-code-slash me-2"></i> Generar SQL y Ejecutar
+                            </button>
+                        </form>
+                        
+                        {% if last_sql %}
+                            <h6 class="mt-4 fw-bold text-muted">Última Consulta SQL Generada:</h6>
+                            <pre style="max-height: 150px;"><code>{{ last_sql }}</code></pre>
+                        {% endif %}
+                    </div>
+                </div>
+
+                <!-- PASO 5: Resultado de la Consulta -->
+                {% if result_html %}
+                    <div class="card shadow-sm">
+                        <div class="card-header card-header-primary" style="background-color: #343a40;">
+                            <i class="bi bi-table me-2"></i> 5. Resultado (Máx. {{ DEFAULT_LIMIT }} filas)
+                        </div>
+                        <div class="card-body result-box">
+                            <div class="table-responsive">
+                                <!-- La tabla de Pandas generada ya tiene clases de Bootstrap -->
+                                {{ result_html | safe }}
+                            </div>
+                        </div>
+                    </div>
+                {% endif %}
+
+            {% else %}
+                <!-- Mensaje inicial cuando no hay CSV cargado -->
+                <div class="card p-5 text-center text-muted shadow">
+                    <i class="bi bi-file-spreadsheet display-4 mb-3"></i>
+                    <p class="lead fw-bold">Sistema NL-to-SQL inactivo</p>
+                    <p>Por favor, completa los Pasos 1 y 2 para cargar un conjunto de datos y habilitar la generación de consultas IA.</p>
+                </div>
+            {% endif %}
+
+        </div>
+    </div>
+</div>
+
+<!-- Script de Bootstrap y Lógica de Dark Mode -->
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+<script>
+    document.addEventListener('DOMContentLoaded', (event) => {
+        const toggleButton = document.getElementById('theme-toggle');
+        const icon = document.getElementById('theme-icon');
+        const body = document.body;
+        const darkQuery = window.matchMedia('(prefers-color-scheme: dark)');
+
+        // 1. Cargar preferencia del usuario o del sistema
+        function loadTheme() {
+            let theme = localStorage.getItem('theme');
+            if (theme === 'dark') {
+                body.classList.add('dark-mode');
+                icon.classList.remove('bi-sun');
+                icon.classList.add('bi-moon-fill');
+            } else if (theme === 'light') {
+                body.classList.remove('dark-mode');
+                icon.classList.remove('bi-moon-fill');
+                icon.classList.add('bi-sun');
+            } else if (darkQuery.matches) {
+                // Usar preferencia del sistema como fallback
+                body.classList.add('dark-mode');
+                icon.classList.remove('bi-sun');
+                icon.classList.add('bi-moon-fill');
+            } else {
+                body.classList.remove('dark-mode');
+                icon.classList.remove('bi-moon-fill');
+                icon.classList.add('bi-sun');
+            }
+        }
+
+        // 2. Cambiar tema y guardar preferencia
+        function toggleTheme() {
+            if (body.classList.contains('dark-mode')) {
+                body.classList.remove('dark-mode');
+                localStorage.setItem('theme', 'light');
+                icon.classList.remove('bi-moon-fill');
+                icon.classList.add('bi-sun');
+            } else {
+                body.classList.add('dark-mode');
+                localStorage.setItem('theme', 'dark');
+                icon.classList.remove('bi-sun');
+                icon.classList.add('bi-moon-fill');
+            }
+        }
+
+        // Inicializar el tema
+        loadTheme();
+
+        // Escuchar clic en el botón
+        toggleButton.addEventListener('click', toggleTheme);
+        
+        // Escuchar cambios en la preferencia del sistema
+        darkQuery.addListener(loadTheme);
+    });
+</script>
+
+
+</body>
+</html>
